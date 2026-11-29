@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>SchoologyPlusPlus</title>
+<style>
+:root{font-family:system-ui,sans-serif;color:#19273b;background:#f2f5f9;line-height:1.5}*{box-sizing:border-box}body{margin:0}header{background:#102039;color:white;padding:1.1rem max(5vw,1rem);font-weight:750;letter-spacing:.01em}header span{color:#95e6d1}main{max-width:1150px;margin:auto;padding:2rem 1rem 4rem}.hero{background:#17334d;color:white;border-radius:1.4rem;padding:clamp(1.4rem,5vw,3.5rem);margin-bottom:1.3rem}.hero p{margin:0;color:#b6e8df}.hero h1{font-size:clamp(2.2rem,6vw,4rem);line-height:1.05;letter-spacing:-.055em;margin:.4rem 0 1rem}.grid{display:grid;grid-template-columns:1.35fr 1fr;gap:1.3rem;align-items:start}.card{background:white;border:1px solid #dce4ee;border-radius:1.2rem;padding:1.3rem;margin-bottom:1.3rem}h2{margin:0 0 .8rem;font-size:1.35rem}form{display:grid;gap:.75rem}label{display:grid;gap:.2rem;font-size:.9rem;font-weight:650}input,select,button{font:inherit;border-radius:.55rem;padding:.55rem .7rem}input,select{width:100%;border:1px solid #adbacc;background:white;color:inherit}button{cursor:pointer;border:0;background:#166557;color:white;font-weight:650}button.secondary{background:#e8eef5;color:#263952}button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #338c75;outline-offset:2px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:.75rem}.entry{display:flex;gap:.7rem;align-items:center;padding:.75rem 0;border-bottom:1px solid #e3e9f0}.entry div{flex:1;min-width:0;overflow-wrap:anywhere}.entry input{width:1.1rem;height:1.1rem;accent-color:#166557}.done strong{text-decoration:line-through}small,.muted{color:#4d6078}.metric{font-size:1.9rem;color:#166557;font-weight:800}.toolbar{display:flex;justify-content:space-between;gap:.5rem;align-items:baseline}.toolbar select{width:auto}.inline{display:flex;gap:.55rem;align-items:end}.inline label{flex:1}.empty{margin:1rem 0;color:#4d6078}.fine{font-size:.875rem;color:#4d6078}@media(max-width:730px){.grid{grid-template-columns:1fr}}
+</style></head><body><header>Schoology<span>++</span></header><main>
+<section class="hero"><p id="today"></p><h1>Your school planner</h1><p id="summary" aria-live="polite"></p></section>
+<div class="grid"><section class="card"><div class="toolbar"><h2>Assignments</h2><select id="filter" aria-label="Filter assignments"><option value="all">All</option><option value="open">To do</option><option value="done">Completed</option></select></div>
+<div id="assignments"></div><form id="assignmentForm"><label>Assignment name<input name="title" required maxlength="100" placeholder="e.g., Biology lab report"></label><div class="pair"><label>Course<select id="courseSelect" name="course"></select></label><label>Due date<input name="due" type="date"></label></div><button>Add assignment</button></form></section>
+<div><section class="card"><h2>Courses</h2><div id="courses"></div><form id="courseForm" class="inline"><label>Course name<input name="title" required maxlength="60" placeholder="e.g., AP CSP"></label><button>Add course</button></form></section>
+<section class="card"><h2>What-if grade</h2><form id="gradeForm"><div class="pair"><label>Current points earned<input name="earned" type="number" min="0" step="any" required></label><label>Current points possible<input name="possible" type="number" min="0" step="any" required></label></div><div class="pair"><label>Expected points earned<input name="expected" type="number" min="0" step="any" required></label><label>New points possible<input name="additional" type="number" min="0" step="any" required></label></div><button>Calculate grade</button><output id="gradeResult" aria-live="polite"></output></form><p class="fine">Uses total points. Weighted grading categories are excluded.</p></section></div></div>
+<p class="fine" id="storageStatus" role="status">Assignments and courses are saved in this browser.</p></main><script>
+'use strict';
+const byId = id => document.getElementById(id);
+const storageKey = 'schoologyplusplus-planner-v1';
+let state = {courses: [], assignments: []};
+const storageStatus = byId('storageStatus');
+try {
+  const saved = JSON.parse(localStorage.getItem(storageKey));
+  if (saved && Array.isArray(saved.courses) && Array.isArray(saved.assignments)) state = saved;
+} catch {
+  storageStatus.textContent = 'Saved planner data is unavailable.';
+}
+const dateFormat = new Intl.DateTimeFormat(undefined, {month:'short', day:'numeric', year:'numeric'});
+byId('today').textContent = new Intl.DateTimeFormat(undefined, {weekday:'long', month:'long', day:'numeric'}).format(new Date());
+function save() {
+  try {
+    localStorage.setItem(storageKey, JSON.stringify(state));
+    storageStatus.textContent = 'Assignments and courses are saved in this browser.';
+  } catch {
+    storageStatus.textContent = 'Browser storage is unavailable. Changes last until you close or reload this page.';
+  }
+  render();
+}
+function element(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+function removeButton(label, action) {
+  const button = element('button', 'Remove', 'secondary');
+  button.type = 'button';
+  button.setAttribute('aria-label', 'Remove ' + label);
+  button.addEventListener('click', action);
+  return button;
+}
+function render() {
+  const courseList = byId('courses');
+  const select = byId('courseSelect');
+  const previousCourse = select.value;
+  courseList.replaceChildren();
+  select.replaceChildren(new Option('No course', ''));
+  for (const course of state.courses) {
+    const row = element('div', '', 'entry');
+    row.append(element('div', course.name), removeButton(course.name, () => {
+      state.courses = state.courses.filter(item => item.id !== course.id);
+      for (const assignment of state.assignments) {
+        if (assignment.course === course.id) assignment.course = '';
+      }
+      save();
+    }));
+    courseList.append(row);
+    select.add(new Option(course.name, course.id));
+  }
+  if (state.courses.some(course => course.id === previousCourse)) select.value = previousCourse;
+  if (!state.courses.length) courseList.append(element('p', 'No courses added yet.', 'empty'));
+  const pending = state.assignments.filter(item => !item.done).length;
+  byId('summary').textContent = pending + ' to do · ' + (state.assignments.length - pending) + ' completed';
+  const filter = byId('filter').value;
+  const visible = state.assignments.filter(item => filter === 'all' || item.done === (filter === 'done'));
+  visible.sort((a,b) => Number(a.done) - Number(b.done) || (a.due || '9999').localeCompare(b.due || '9999'));
+  const list = byId('assignments');
+  list.replaceChildren();
+  for (const item of visible) {
+    const row = element('div', '', item.done ? 'entry done' : 'entry');
+    const check = element('input');
+    check.type = 'checkbox';
+    check.checked = item.done;
+    check.setAttribute('aria-label', 'Complete ' + item.title);
+    check.addEventListener('change', () => { item.done = check.checked; save(); });
+    const details = element('div');
+    const course = state.courses.find(entry => entry.id === item.course);
+    const due = item.due ? dateFormat.format(new Date(item.due + 'T00:00:00')) : 'No due date';
+    details.append(element('strong', item.title), element('br'), element('small', [course?.name, due].filter(Boolean).join(' · ')));
+    row.append(check, details, removeButton(item.title, () => {
+      state.assignments = state.assignments.filter(entry => entry.id !== item.id);
+      save();
+    }));
+    list.append(row);
+  }
+  if (!visible.length) list.append(element('p', 'No assignments to show.', 'empty'));
+}
+byId('filter').addEventListener('change', render);
+byId('courseForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const name = new FormData(event.currentTarget).get('title').trim();
+  if (!name) return;
+  state.courses.push({id: crypto.randomUUID(), name});
+  event.currentTarget.reset();
+  save();
+});
+byId('assignmentForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const {title, course, due} = Object.fromEntries(new FormData(event.currentTarget));
+  if (!title.trim()) return;
+  state.assignments.push({id: crypto.randomUUID(), title: title.trim(), course, due, done:false});
+  event.currentTarget.reset();
+  save();
+});
+const gradeResult = byId('gradeResult');
+byId('gradeForm').addEventListener('input', () => { gradeResult.textContent = ''; });
+byId('gradeForm').addEventListener('submit', event => {
+  event.preventDefault();
+  const [earned, possible, expected, additional] = [...new FormData(event.currentTarget).values()].map(Number);
+  const total = possible + additional;
+  const projected = (earned + expected) / total * 100;
+  if (total <= 0 || !Number.isFinite(projected)) {
+    gradeResult.textContent = 'Enter a valid total greater than zero for points possible.';
+    return;
+  }
+  gradeResult.replaceChildren(element('strong', projected.toFixed(2) + '%', 'metric'), ' projected grade');
+  if (possible > 0) gradeResult.append(element('br'), element('small', (earned / possible * 100).toFixed(2) + '% current grade'));
+});
+render();
+</script></body></html>
